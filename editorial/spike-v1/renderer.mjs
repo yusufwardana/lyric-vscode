@@ -25,7 +25,7 @@ function tracking(ctx, value, x, y, size, color=COLORS.gray, spacing=5) {
   ctx.restore();
 }
 function rule(ctx, y, color=COLORS.gray, alpha=.45) {
-  ctx.save(); ctx.globalAlpha=alpha; ctx.fillStyle=color; ctx.fillRect(72,y,936,2); ctx.restore();
+  ctx.save(); ctx.globalAlpha=alpha; ctx.fillStyle=color; ctx.fillRect(.067,y,.866,.0012); ctx.restore();
 }
 function revealText(ctx, value, x, y, size, progress, color=COLORS.paper) {
   ctx.save();
