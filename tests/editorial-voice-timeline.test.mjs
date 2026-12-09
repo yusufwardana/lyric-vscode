@@ -30,6 +30,7 @@ test("silence snapping moves a cut to a nearby pause without breaking continuity
   assert.equal(snapped.scenes[0].endMs, 1500);
   assert.equal(snapped.scenes[1].startMs, 1500);
   for (let i = 1; i < snapped.scenes.length; i++) assert.equal(snapped.scenes[i].startMs, snapped.scenes[i - 1].endMs);
+  for (const scene of snapped.scenes) assert.ok(scene.holdMs <= scene.endMs - scene.startMs);
 });
 
 test("rescaling rejects invalid audio duration", () => {
