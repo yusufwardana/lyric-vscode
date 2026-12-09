@@ -13,13 +13,14 @@ export function validateTimeline(data) {
   if (data.version !== 2) errors.push("version harus bernilai 2.");
   if (data.width !== WIDTH || data.height !== HEIGHT) errors.push("Ukuran canvas harus 1080 × 1920.");
   if (!Number.isInteger(data.durationMs) || data.durationMs <= 0) errors.push("durationMs harus berupa integer positif.");
+  if (!Number.isInteger(data.fps) || data.fps < 1 || data.fps > 120) errors.push("fps harus integer antara 1 dan 120.");
   if (!Array.isArray(data.scenes) || data.scenes.length === 0) return [...errors, "scenes harus berisi minimal satu scene."];
   const ids = new Set();
   let previousEnd = 0;
   data.scenes.forEach((scene, index) => {
     const label = scene?.id || `scene-${index + 1}`;
     if (!scene || typeof scene !== "object") { errors.push(`${label}: scene harus berupa object.`); return; }
-    if (!scene.id || ids.has(scene.id)) errors.push(`${label}: id wajib ada dan harus unik.`);
+    if (typeof scene.id !== "string" || !scene.id.trim() || ids.has(scene.id)) errors.push(`${label}: id wajib ada dan harus unik.`);
     ids.add(scene.id);
     if (!Number.isInteger(scene.startMs) || !Number.isInteger(scene.endMs) || scene.startMs < 0 || scene.endMs <= scene.startMs) errors.push(`${label}: rentang waktu tidak valid.`);
     if (scene.startMs !== previousEnd) errors.push(`${label}: timeline harus berurutan tanpa celah atau overlap (mulai di ${previousEnd}ms).`);
@@ -28,7 +29,7 @@ export function validateTimeline(data) {
     if (typeof scene.voiceText !== "string") errors.push(`${label}: voiceText wajib berupa string.`);
     if (!LAYOUTS.includes(scene.layout)) errors.push(`${label}: layout tidak dikenal.`);
     if (!MOTIONS.includes(scene.motion)) errors.push(`${label}: motion tidak dikenal.`);
-    if (!Number.isInteger(scene.holdMs) || scene.holdMs < 0) errors.push(`${label}: holdMs harus integer >= 0.`);
+    if (!Number.isInteger(scene.holdMs) || scene.holdMs < 0 || scene.holdMs > scene.endMs - scene.startMs) errors.push(`${label}: holdMs harus berada dalam durasi scene.`);
   });
   if (Number.isInteger(data.durationMs) && previousEnd !== data.durationMs) errors.push("endMs scene terakhir harus sama dengan durationMs.");
   return errors;
@@ -81,7 +82,9 @@ export function renderFrame(ctx, data, timeMs) {
   const x = scene.layout === "center" ? .5 : .067;
   const baseY = scene.layout === "center" ? .52 - (lines.length - 1) * .07 : isStack ? .39 : .53;
   const gap = isStack ? .125 : scene.layout === "center" ? .14 : .13;
-  const startProgress = scene.motion === "hard-cut" ? 1 : easeOut(local / (scene.motion === "punchline-hold" ? .22 : .3));
+  const sceneDuration = scene.endMs - scene.startMs;
+  const revealFraction = scene.motion === "punchline-hold" ? Math.max(.08, (sceneDuration - scene.holdMs) / sceneDuration) : .3;
+  const startProgress = scene.motion === "hard-cut" ? 1 : easeOut(local / revealFraction);
 
   lines.forEach((line, index) => {
     let progress = startProgress;
