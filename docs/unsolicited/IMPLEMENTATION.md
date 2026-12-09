@@ -87,6 +87,29 @@ v1 dibiarkan sebagai keterbatasan spike yang diketahui).
   berhasil; penolakan input (timeline rusak, audio hilang, format salah,
   fps invalid, slug tidak ada) terverifikasi lewat tes.
 
+## Efek motion baru (9 Des 2026, belum di-push)
+
+`editorial/spike-v2/renderer.mjs` (`MOTIONS` + `validateTimeline` +
+`renderFrame`): `glitch`, `scale-punch`, `char-stagger` — semuanya
+deterministik (frame sama di timestamp sama, tanpa `Math.random`).
+
+- **`glitch`**: bayangan merah bergeser 4–8 px (dari indeks scene) hanya di
+  jendela 30–33% dan 68–71% durasi scene; header/footer tidak ikut.
+- **`scale-punch`**: scale 0.92 → 1.0 (easeOut, 25% awal scene) di sekitar
+  titik jangkar baris; posisi akhir sama dengan motion lain. Dijaga dengan
+  `typeof ctx.scale` agar mock lama tanpa `scale` tidak pecah.
+- **`char-stagger`**: per karakter (30 ms/karakter, reveal 150 ms/karakter),
+  posisi karakter diukur dulu supaya tidak bergeser. Validator menolak baris
+  > 12 karakter (`CHAR_STAGGER_MAX_LINE`), tanpa fallback diam-diam.
+- 5 motion lama tidak diubah. Tes: `tests/editorial-effects.test.mjs`
+  (9 tes: validator, determinisme glitch/frame, posisi akhir scale-punch,
+  progres per karakter, tanpa clipping). Contoh: timeline
+  `editorial/spike-v2/timeline-effects.json` (satu scene per efek).
+- Verifikasi: `npm test` 83 lulus, 0 gagal (74 baseline + 9 baru); render
+  contoh `efek-baru-ep001` (VO v2 14,64 dtk): MP4 1080×1920 @30fps,
+  14,63 dtk, QA 11/11, contact sheet diperiksa visual (glitch 1 frame,
+  PUNCH! utuh, char-stagger "IN" → "IN THIS?").
+
 ## Yang belum ada (butuh keputusan / kerja lanjut)
 
 1. **TTS** — provider belum dipilih (budget $0; jangan commit kunci/API).

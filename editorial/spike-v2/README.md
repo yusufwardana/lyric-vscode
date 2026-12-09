@@ -19,7 +19,20 @@ Open `http://127.0.0.1:4174/editorial/spike-v2/index.html`.
 - Preview scene navigation, deterministic seek, play/pause, restart, and frame-step.
 - JSON editor with validation before applying changes.
 - Allowed layouts: `left`, `center`, `stack`.
-- Allowed motions: `fade`, `mask-reveal`, `word-stagger`, `hard-cut`, `punchline-hold`.
+- Allowed motions: `fade`, `mask-reveal`, `word-stagger`, `hard-cut`, `punchline-hold`, `glitch`, `scale-punch`, `char-stagger`.
+
+## Efek baru (Des 2026)
+
+- **`glitch`** — glitch halus dan jarang: bayangan merah bergeser beberapa
+  piksel hanya di dua jendela singkat per scene (30–33% dan 68–71% durasi
+  scene), ditentukan dari waktu dan indeks scene — deterministik, bukan acak
+  tiap frame. Di luar jendela tidak ada glitch. Teks tetap terbaca.
+- **`scale-punch`** — teks masuk dengan scale 0.92 → 1.0 (easeOut, 25%
+  awal scene) di sekitar titik jangkar baris, jadi posisi akhir teks sama
+  persis dengan motion lain dan tidak ada clipping.
+- **`char-stagger`** — animasi per huruf (30 ms/karakter, reveal 150
+  ms/karakter). Hanya untuk baris pendek: validator menolak baris lebih dari
+  12 karakter — tanpa fallback diam-diam. Lihat `tests/editorial-effects.test.mjs`.
 
 ## Validation
 

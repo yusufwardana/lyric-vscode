@@ -251,6 +251,7 @@ node editorial.mjs --slug in-this-economy-ep001 \
 | Output | `output/editorial/<slug>/` — MP4 1080×1920 @30fps (H.264 + AAC), `timeline.json`, `voiceover.<ext>`, `prepare.json`, `status.json`, `report.json`, `REPORT.md`, `preview/contact_sheet.jpg` |
 | Endpoint | `POST /api/editorial/prepare` (multipart: `title`, `timeline`, `audio`), `GET/POST /api/editorial/jobs/:slug/timeline`, `POST /api/editorial/generate`, `GET /api/editorial/jobs/:slug/status`, `POST /api/editorial/jobs/:slug/cancel`, `GET /api/editorial/jobs` |
 | Validasi | Timeline divalidasi terhadap durasi audio asli (ffprobe); selisih > 50 ms di-rescale otomatis ke durasi audio. QA memeriksa readability (baris ≤ 32 karakter), resolusi, fps, durasi, stream audio, codec, dan 12 frame contact sheet. |
+| Motion | `fade`, `mask-reveal`, `word-stagger`, `hard-cut`, `punchline-hold`, plus `glitch` (bayangan merah singkat di 2 jendela/scene), `scale-punch` (0.92 → 1.0), `char-stagger` (per huruf, hanya baris ≤ 12 karakter — ditolak validator bila lebih). Contoh: `editorial/spike-v2/timeline-effects.json`. |
 | Batasan saat ini | Belum ada TTS (provider butuh keputusan founder); belum ada alignment kata; episode contoh 10 detik (target produk 45–60 detik); belum ada end card. |
 
 ## Batasan
