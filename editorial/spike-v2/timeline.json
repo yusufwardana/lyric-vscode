@@ -1,0 +1,70 @@
+{
+  "version": 2,
+  "title": "In This Economy? — Episode 001",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "durationMs": 10000,
+  "scenes": [
+    {
+      "id": "opening",
+      "startMs": 0,
+      "endMs": 1200,
+      "role": "hook",
+      "voiceText": "Kita perlu ngomongin ini.",
+      "screenText": ["KITA PERLU", "NGOMONGIN", "INI."],
+      "layout": "left",
+      "motion": "fade",
+      "holdMs": 180,
+      "notes": "Pembuka tegas; beri jeda setelah kalimat."
+    },
+    {
+      "id": "mask-reveal",
+      "startMs": 1200,
+      "endMs": 3350,
+      "role": "phrase",
+      "voiceText": "In this economy? Dipakai lagi. Dan lagi.",
+      "screenText": ["IN THIS", "ECONOMY?"],
+      "layout": "left",
+      "motion": "mask-reveal",
+      "holdMs": 350,
+      "notes": "Frasa utama muncul seperti headline editorial."
+    },
+    {
+      "id": "word-stagger",
+      "startMs": 3350,
+      "endMs": 6550,
+      "role": "argument",
+      "voiceText": "Semua hal jadi alasan buat bilang: in this economy.",
+      "screenText": ["SEMUA HAL", "JADI ALASAN", "BUAT BILANG:", "IN THIS ECONOMY."],
+      "layout": "stack",
+      "motion": "word-stagger",
+      "holdMs": 220,
+      "notes": "Tiga baris masuk berurutan; punch phrase menyusul."
+    },
+    {
+      "id": "hard-cut",
+      "startMs": 6550,
+      "endMs": 8150,
+      "role": "example",
+      "voiceText": "Bahkan diskon sabun cuci.",
+      "screenText": ["BAHKAN", "DISKON", "SABUN CUCI."],
+      "layout": "center",
+      "motion": "hard-cut",
+      "holdMs": 250,
+      "notes": "Contoh absurd, delivery kering."
+    },
+    {
+      "id": "punchline-hold",
+      "startMs": 8150,
+      "endMs": 10000,
+      "role": "punchline",
+      "voiceText": "Kadang bukan ekonomi. Cuma kamu kebanyakan komentar.",
+      "screenText": ["KADANG", "BUKAN", "EKONOMI.", "CUMA KAMU KEBANYAKAN KOMENTAR."],
+      "layout": "left",
+      "motion": "punchline-hold",
+      "holdMs": 900,
+      "notes": "Tahan punchline; jangan buru-buru cut."
+    }
+  ]
+}
