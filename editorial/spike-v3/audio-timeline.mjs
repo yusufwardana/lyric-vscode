@@ -16,6 +16,9 @@ export function rescaleTimelineToDuration(timeline, durationMs) {
   });
   next.durationMs = Math.round(durationMs);
   next.audio = { durationMs: next.durationMs, timingSource: "voice-over" };
+  next.scenes.forEach(scene => {
+    scene.holdMs = Math.min(scene.holdMs, scene.endMs - scene.startMs);
+  });
   return next;
 }
 
