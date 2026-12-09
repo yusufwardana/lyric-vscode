@@ -6,13 +6,13 @@
 <meta name="theme-color" content="#111111">
 <title>UNSOLICITED. — Editorial Studio v2</title>
 <style>
-:root{color-scheme:dark;--bg:#111;--paper:#f2f0eb;--red:#d92d32;--gray:#777}
+:root{color-scheme:dark;--paper:#f2f0eb;--red:#d92d32;--gray:#777}
 *{box-sizing:border-box}body{margin:0;background:#090909;color:var(--paper);font:14px/1.45 Inter,Arial,sans-serif}
 main{width:min(1320px,100%);margin:auto;padding:24px;display:grid;grid-template-columns:minmax(280px,420px) minmax(340px,1fr);gap:28px;align-items:start}
 .preview{width:100%;max-width:390px;aspect-ratio:9/16;background:#111;box-shadow:0 18px 70px #0009;position:sticky;top:20px;margin:auto}
 canvas{display:block;width:100%;height:100%}.panel{min-width:0}.kicker{font:11px "Courier New",monospace;letter-spacing:2px;color:var(--red)}
 h1{font-size:clamp(26px,4vw,42px);letter-spacing:-1.5px;margin:8px 0}p{color:#aaa}
-.controls,.scene-list{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
 button{border:1px solid #555;background:#191919;color:var(--paper);padding:10px 13px;cursor:pointer;font-weight:700}
 button.primary{background:var(--red);border-color:var(--red)}button.active{border-color:var(--red);color:#fff}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--red);outline-offset:3px}
@@ -20,8 +20,8 @@ input[type=range]{width:100%;accent-color:var(--red)}
 .meta{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
 .stat{border-top:1px solid #444;padding-top:8px}.stat b{display:block;font:11px "Courier New",monospace;color:#888;margin-bottom:4px}
 #time{font:12px "Courier New",monospace;color:var(--red)}
-.scene-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-.scene-list button{text-align:left}.scene-list small{display:block;color:#888;font-weight:400;margin-top:4px}
+.scene-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0}
+.scene-list button{text-align:left;min-width:0}.scene-list small{display:block;color:#888;font-weight:400;margin-top:4px}
 .editor{margin-top:24px;border-top:1px solid #333;padding-top:18px}
 textarea{width:100%;min-height:300px;background:#151515;border:1px solid #444;color:#ddd;padding:12px;font:12px/1.5 "Courier New",monospace;resize:vertical}
 .status{min-height:24px;color:#aaa;font:12px "Courier New",monospace}.status.error{color:#ff7777}.note{border-left:2px solid var(--red);padding:10px 14px;background:#181818;color:#bbb}
@@ -32,9 +32,7 @@ textarea{width:100%;min-height:300px;background:#151515;border:1px solid #444;co
 <main>
   <section>
     <div class="preview" aria-label="Pratinjau video vertikal"><canvas id="frame" width="1080" height="1920"></canvas></div>
-    <div class="controls">
-      <button class="primary" id="play">▶ Play</button><button id="restart">↺ Restart</button><button id="step">+1 Frame</button>
-    </div>
+    <div class="controls"><button class="primary" id="play">▶ Play</button><button id="restart">↺ Restart</button><button id="step">+1 Frame</button></div>
     <input id="seek" type="range" min="0" max="10000" step="1" value="0" aria-label="Timeline video">
     <div id="time">00:00.000</div>
     <div class="meta">
@@ -47,7 +45,7 @@ textarea{width:100%;min-height:300px;background:#151515;border:1px solid #444;co
   <section class="panel">
     <div class="kicker">UNSOLICITED. / EDITORIAL STUDIO</div>
     <h1>Scene System v2</h1>
-    <p>Timeline berbasis JSON. Pilih scene untuk lompat ke bagiannya, lalu edit data scene dan terapkan tanpa mengubah kode renderer.</p>
+    <p>Timeline berbasis JSON. Pilih scene untuk lompat ke bagiannya, lalu edit data scene dan terapkan ke preview.</p>
     <h2 class="kicker">SCENE TIMELINE</h2>
     <div id="scene-list" class="scene-list"></div>
     <div class="editor">
@@ -56,7 +54,7 @@ textarea{width:100%;min-height:300px;background:#151515;border:1px solid #444;co
       <div class="controls"><button class="primary" id="apply">Apply JSON</button><button id="reset-json">Reset contoh</button></div>
       <div id="status" class="status" role="status">Memuat timeline…</div>
     </div>
-    <div class="note">Voice-over belum diputar atau disejajarkan otomatis. Kolom voiceText menjadi sumber naskah per scene; timing saat ini masih diatur lewat startMs dan endMs. Ekspor MP4 dan TTS belum termasuk v2.</div>
+    <div class="note">Apply JSON hanya menerapkan perubahan ke preview sesi browser; belum menyimpan file ke repository. voiceText menjadi sumber naskah per scene, tetapi sinkronisasi audio dan ekspor MP4 belum termasuk v2.</div>
   </section>
 </main>
 <script type="module">
@@ -64,13 +62,13 @@ import {renderFrame,sceneAt,validateTimeline} from "./renderer.mjs";
 const $=s=>document.querySelector(s);
 const canvas=$("#frame"),ctx=canvas.getContext("2d",{alpha:false}),seek=$("#seek");
 const playButton=$("#play"),status=$("#status"),jsonEditor=$("#json");
-let timeline=null,originalText="",current=0,playing=false,raf=0,last=0;
+let timeline=null,current=0,playing=false,raf=0,last=0;
 const fmt=ms=>{const n=Math.max(0,Math.round(ms));return `00:${String(Math.floor(n/1000)).padStart(2,"0")}.${String(n%1000).padStart(3,"0")}`;};
-function draw(ms){current=Math.max(0,Math.min(timeline.durationMs,ms));const scene=sceneAt(timeline,current);renderFrame(ctx,timeline,current);seek.value=String(Math.round(current));$("#time").textContent=`${fmt(current)} / ${fmt(timeline.durationMs)}`;$(" #scene".trim()).textContent=scene.id;document.querySelectorAll("[data-scene]").forEach(b=>b.classList.toggle("active",b.dataset.scene===scene.id));}
+function draw(ms){current=Math.max(0,Math.min(timeline.durationMs,ms));const scene=sceneAt(timeline,current);renderFrame(ctx,timeline,current);seek.value=String(Math.round(current));$("#time").textContent=`${fmt(current)} / ${fmt(timeline.durationMs)}`;$("#scene").textContent=scene.id;document.querySelectorAll("[data-scene]").forEach(b=>b.classList.toggle("active",b.dataset.scene===scene.id));}
 function stop(){playing=false;last=0;cancelAnimationFrame(raf);playButton.textContent="▶ Play";}
 function tick(now){if(!playing)return;if(!last)last=now;draw(current+Math.min(50,now-last));last=now;if(current>=timeline.durationMs){stop();return;}raf=requestAnimationFrame(tick);}
-function renderSceneButtons(){const host=$("#scene-list");host.replaceChildren();timeline.scenes.forEach(scene=>{const button=document.createElement("button");button.dataset.scene=scene.id;button.innerHTML=`${scene.id}<small>${fmt(scene.startMs)} — ${fmt(scene.endMs)}</small>`;button.addEventListener("click",()=>{stop();draw(scene.startMs);});host.append(button);});}
-function setTimeline(data,sourceText){const errors=validateTimeline(data);if(errors.length){status.className="status error";status.textContent=errors.join(" ");return false;}stop();timeline=data;originalText=sourceText;jsonEditor.value=sourceText;seek.max=String(data.durationMs);$("#duration").textContent=fmt(data.durationMs);$("#fps").textContent=`${data.fps} FPS`;renderSceneButtons();draw(0);status.className="status";status.textContent=`Valid: ${data.scenes.length} scene, timeline ${fmt(data.durationMs)}.`;return true;}
+function renderSceneButtons(){const host=$("#scene-list");host.replaceChildren();timeline.scenes.forEach(scene=>{const button=document.createElement("button");button.dataset.scene=scene.id;button.append(document.createTextNode(scene.id));const small=document.createElement("small");small.textContent=`${fmt(scene.startMs)} — ${fmt(scene.endMs)}`;button.append(small);button.addEventListener("click",()=>{stop();draw(scene.startMs);});host.append(button);});}
+function setTimeline(data,sourceText){const errors=validateTimeline(data);if(errors.length){status.className="status error";status.textContent=errors.join(" ");return false;}stop();timeline=data;jsonEditor.value=sourceText;seek.max=String(data.durationMs);$("#duration").textContent=fmt(data.durationMs);$("#fps").textContent=`${data.fps} FPS`;renderSceneButtons();draw(0);status.className="status";status.textContent=`Valid: ${data.scenes.length} scene, timeline ${fmt(data.durationMs)}.`;return true;}
 async function boot(){try{const response=await fetch("./timeline.json");if(!response.ok)throw new Error(`HTTP ${response.status}`);const source=await response.text();setTimeline(JSON.parse(source),source);}catch(error){status.className="status error";status.textContent=`Gagal memuat timeline: ${error.message}`;}}
 playButton.addEventListener("click",()=>{if(playing){stop();return;}if(current>=timeline.durationMs)draw(0);playing=true;playButton.textContent="Ⅱ Pause";raf=requestAnimationFrame(tick);});
 $("#restart").addEventListener("click",()=>{stop();draw(0);});
