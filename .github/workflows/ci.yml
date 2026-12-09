@@ -43,6 +43,7 @@ jobs:
           node --check server.mjs
           node --check ugc.mjs
           node --check editorial/spike-v1/renderer.mjs
+          node --check editorial/spike-v2/renderer.mjs
 
       - name: Run test suite
         run: npm test
