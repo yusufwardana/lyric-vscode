@@ -72,5 +72,8 @@ export function snapSceneCutsToSilence(timeline, silenceRanges, options = {}) {
       following.startMs = candidate;
     }
   }
+  next.scenes.forEach(scene => {
+    scene.holdMs = Math.min(scene.holdMs, scene.endMs - scene.startMs);
+  });
   return next;
 }
