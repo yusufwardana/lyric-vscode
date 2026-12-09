@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(ROOT, '..');
 const PORT = Number(process.env.PORT || 4174);
 
 const MIME = {
@@ -23,9 +24,15 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  // Keep the existing template preview rooted at /templates, while exposing
+  // the isolated editorial experiment from the repository's /editorial folder.
+  const baseRoot = urlPath === '/editorial' || urlPath.startsWith('/editorial/')
+    ? REPO_ROOT
+    : ROOT;
   const rel = urlPath === '/' ? '/index.html' : urlPath;
-  const fullPath = path.resolve(ROOT, '.' + rel);
-  if (!fullPath.startsWith(ROOT)) {
+  const fullPath = path.resolve(baseRoot, '.' + rel);
+  const relativePath = path.relative(baseRoot, fullPath);
+  if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
     res.writeHead(403); res.end('Forbidden'); return;
   }
   fs.stat(fullPath, (err, stat) => {
