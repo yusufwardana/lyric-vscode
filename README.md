@@ -233,6 +233,26 @@ Cara yang sama dapat dipakai untuk menambahkan outro ke paket render yang sudah 
 
 `examples/sinarengan/` berisi choreography dan REPORT untuk lagu "Sinarengan — Denny Caknan" (jendela 119,10–158,60 detik, lint 0 error). Berkas audio dan video besar tidak disertakan.
 
+## UNSOLICITED. Editorial Studio
+
+Pipeline editorial paralel untuk video vertikal faceless 9:16 berbahasa Indonesia (45–60 detik, dark-satire). Pipeline lirik di atas tidak diubah; editorial memakai schema scene, renderer, dan QA sendiri, dan hanya me-reuse job lifecycle server, pola browser automation, FFmpeg, serta konvensi output/report. Detail arah: `docs/unsolicited/EDITORIAL_DIRECTION.md`, `TECHNICAL_AUDIT.md`, `SKILL_ADOPTION.md`; detail implementasi: `docs/unsolicited/IMPLEMENTATION.md`.
+
+```bash
+# CLI (tanpa TTS — voice-over diunggah sebagai file audio)
+node editorial.mjs --slug in-this-economy-ep001 \
+  --timeline editorial/spike-v2/timeline.json --audio dummy_vo.wav \
+  --title "In This Economy? — Episode 001"
+# Web UI: http://localhost:3000/editorial.html  (prepare → preview → render)
+# Preview episode tersimpan: /editorial/preview.html?slug=<slug>
+```
+
+| | |
+|---|---|
+| Output | `output/editorial/<slug>/` — MP4 1080×1920 @30fps (H.264 + AAC), `timeline.json`, `voiceover.<ext>`, `prepare.json`, `status.json`, `report.json`, `REPORT.md`, `preview/contact_sheet.jpg` |
+| Endpoint | `POST /api/editorial/prepare` (multipart: `title`, `timeline`, `audio`), `GET/POST /api/editorial/jobs/:slug/timeline`, `POST /api/editorial/generate`, `GET /api/editorial/jobs/:slug/status`, `POST /api/editorial/jobs/:slug/cancel`, `GET /api/editorial/jobs` |
+| Validasi | Timeline divalidasi terhadap durasi audio asli (ffprobe); selisih > 50 ms di-rescale otomatis ke durasi audio. QA memeriksa readability (baris ≤ 32 karakter), resolusi, fps, durasi, stream audio, codec, dan 12 frame contact sheet. |
+| Batasan saat ini | Belum ada TTS (provider butuh keputusan founder); belum ada alignment kata; episode contoh 10 detik (target produk 45–60 detik); belum ada end card. |
+
 ## Batasan
 
 - Render penuh 1080p pada mesin tanpa GPU sangat lambat (SwiftShader ±6,5 detik/frame). Gunakan `--res 540` atau PC dengan GPU.

@@ -41,21 +41,25 @@ export function sceneAt(data, timeMs) {
 }
 
 function drawText(ctx, value, x, y, size, color, align = "left", weight = 900) {
+  // Gambar dalam ruang pixel, bukan ruang ternormalisasi: di bawah
+  // ctx.scale(WIDTH, HEIGHT) yang lama, glyph 65px tapi advance hanya
+  // ~12px/karakter, sehingga baris panjang (>23 karakter) jadi bubur
+  // yang tidak terbaca. size/x/y tetap ternormalisasi di call site.
   ctx.save();
-  ctx.font = `${weight} ${size}px Impact, "Arial Narrow", "Helvetica Neue", sans-serif`;
+  ctx.font = `${weight} ${size * HEIGHT}px Impact, "Arial Narrow", "Helvetica Neue", sans-serif`;
   ctx.textAlign = align;
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = color;
-  ctx.fillText(value, x, y, 930);
+  ctx.fillText(value, x * WIDTH, y * HEIGHT, 930);
   ctx.restore();
 }
 
 function drawTracking(ctx, value, x, y, size, color) {
   ctx.save();
-  ctx.font = `600 ${size}px "Courier New", monospace`;
+  ctx.font = `600 ${size * HEIGHT}px "Courier New", monospace`;
   ctx.fillStyle = color;
-  let cursor = x;
-  for (const char of value) { ctx.fillText(char, cursor, y); cursor += ctx.measureText(char).width + 1.2; }
+  let cursor = x * WIDTH;
+  for (const char of value) { ctx.fillText(char, cursor, y * HEIGHT); cursor += ctx.measureText(char).width + 1.2; }
   ctx.restore();
 }
 
@@ -68,19 +72,26 @@ export function renderFrame(ctx, data, timeMs) {
   ctx.fillStyle = COLORS.bg;
   ctx.fillRect(0, 0, 1, 1);
   ctx.restore();
-  ctx.save();
-  ctx.scale(WIDTH, HEIGHT);
+  // Ruang pixel mulai di sini (lihat drawText): semua koordinat di bawah
+  // tetap ternormalisasi 0..1 dan dikonversi ke pixel di tempat.
+  const px = (v) => v * WIDTH;
+  const py = (v) => v * HEIGHT;
 
   drawTracking(ctx, "UNSOLICITED.", .067, .067, .011, COLORS.paper);
   drawTracking(ctx, "OPINIONS DEPARTMENT", .067, .09, .008, COLORS.gray);
   drawTracking(ctx, `${String(data.scenes.indexOf(scene) + 1).padStart(2, "0")} / ${String(data.scenes.length).padStart(2, "0")}`, .82, .067, .008, COLORS.gray);
-  ctx.globalAlpha = .45; ctx.fillStyle = COLORS.gray; ctx.fillRect(.067, .112, .866, .0012); ctx.globalAlpha = 1;
+  ctx.globalAlpha = .45; ctx.fillStyle = COLORS.gray; ctx.fillRect(px(.067), py(.112), px(.866), py(.0012)); ctx.globalAlpha = 1;
 
   const lines = scene.screenText;
   const isStack = scene.layout === "stack";
+  // Bar merah punchline digambar di kiri teks, jadi teksnya digeser ke
+  // kanan selebar bar + celah — sebelumnya bar menimpa huruf pertama.
+  const isPunch = scene.role === "punchline" && scene.layout !== "center";
   const align = scene.layout === "center" ? "center" : "left";
-  const x = scene.layout === "center" ? .5 : .067;
-  const baseY = scene.layout === "center" ? .52 - (lines.length - 1) * .07 : isStack ? .39 : .53;
+  const x = scene.layout === "center" ? .5 : .067 + (isPunch ? .032 : 0);
+  // Jaga seluruh blok teks di atas garis footer (.91): scene 1–3 baris
+  // mempertahankan posisi historisnya; blok yang lebih panjang naik.
+  const baseY = scene.layout === "center" ? .52 - (lines.length - 1) * .07 : isStack ? .39 : Math.min(.53, .88 - (lines.length - 1) * .13);
   const gap = isStack ? .125 : scene.layout === "center" ? .14 : .13;
   const sceneDuration = scene.endMs - scene.startMs;
   const revealFraction = scene.motion === "punchline-hold" ? Math.max(.08, (sceneDuration - scene.holdMs) / sceneDuration) : .3;
@@ -97,10 +108,10 @@ export function renderFrame(ctx, data, timeMs) {
     const y = baseY + index * gap;
     ctx.save();
     ctx.globalAlpha = progress;
-    if (scene.motion === "word-stagger") ctx.translate((1 - progress) * -.035, 0);
+    if (scene.motion === "word-stagger") ctx.translate((1 - progress) * -.035 * WIDTH, 0);
     if (scene.motion === "mask-reveal") {
       ctx.beginPath();
-      ctx.rect(x - .008, y - size, .94 * progress, size + .035);
+      ctx.rect(px(x - .008), py(y - size), px(.94 * progress), py(size + .035));
       ctx.clip();
     }
     if (scene.motion === "hard-cut") ctx.globalAlpha = 1;
@@ -108,12 +119,12 @@ export function renderFrame(ctx, data, timeMs) {
     ctx.restore();
   });
 
-  if (scene.role === "punchline") {
+  if (isPunch) {
+    const lastY = baseY + (lines.length - 1) * gap;
     ctx.fillStyle = COLORS.red;
-    ctx.fillRect(.067, .31, .018, .42);
+    ctx.fillRect(px(.067), py(baseY - .085), px(.018), py((lastY - baseY) + .105));
   }
-  ctx.globalAlpha = .45; ctx.fillStyle = COLORS.gray; ctx.fillRect(.067, .91, .866, .0012); ctx.globalAlpha = 1;
+  ctx.globalAlpha = .45; ctx.fillStyle = COLORS.gray; ctx.fillRect(px(.067), py(.91), px(.866), py(.0012)); ctx.globalAlpha = 1;
   drawTracking(ctx, "EVERYONE HAS AN OPINION.", .067, .945, .008, COLORS.gray);
   drawTracking(ctx, "NOT EVERY OPINION DESERVES A MIC.", .067, .963, .008, COLORS.gray);
-  ctx.restore();
 }

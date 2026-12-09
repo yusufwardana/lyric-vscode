@@ -12,12 +12,18 @@ export async function fixtureServer(t, extraEnv = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ugc-test-'));
   await fs.copyFile(path.join(repo, 'server.mjs'), path.join(root, 'server.mjs'));
   await fs.cp(path.join(repo, 'scripts'), path.join(root, 'scripts'), { recursive: true });
+  await fs.cp(path.join(repo, 'editorial'), path.join(root, 'editorial'), { recursive: true });
   await fs.mkdir(path.join(root, 'public'));
   await fs.copyFile(path.join(repo, 'public/index.html'), path.join(root, 'public/index.html'));
+  await fs.copyFile(path.join(repo, 'public/editorial.html'), path.join(root, 'public/editorial.html'));
   await fs.mkdir(path.join(root, 'output/demo/project/assets'), { recursive: true });
   await fs.writeFile(path.join(root, 'output/demo/prepare.json'), JSON.stringify({song:'Artist - Demo',winStart:42,winDur:30,tsFile:'Demo.ts'}));
   await fs.writeFile(path.join(root, 'ugc.mjs'), 
     "import fs from 'node:fs'; import {fileURLToPath} from 'node:url'; fs.writeFileSync(fileURLToPath(new URL('./args.json',import.meta.url)),JSON.stringify(process.argv.slice(2))); fs.writeFileSync(fileURLToPath(new URL('./job-pid',import.meta.url)),String(process.pid)); setTimeout(()=>{},60000);");
+  // Stub editorial.mjs: record args, then mark the job done (the real CLI
+  // is covered by tests/editorial-render.test.mjs instead).
+  await fs.writeFile(path.join(root, 'editorial.mjs'),
+    "import fs from 'node:fs'; import path from 'node:path'; const a=process.argv.slice(2); fs.writeFileSync('./editorial-args.json',JSON.stringify(a)); const out=a[a.indexOf('--out')+1]; fs.mkdirSync(out,{recursive:true}); fs.writeFileSync(path.join(out,'status.json'),JSON.stringify({slug:a[a.indexOf('--slug')+1],step:7,totalSteps:7,done:true,error:null,detail:'Selesai (stub)',updatedAt:new Date().toISOString()})); fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({slug:a[a.indexOf('--slug')+1]}));");
   const reserve = net.createServer();
   reserve.listen(0, '127.0.0.1');
   await once(reserve, 'listening');
@@ -47,6 +53,9 @@ export async function fixtureServer(t, extraEnv = {}) {
   return {root,base,child,async args(){
     for(let i=0;i<100;i++) {try{return JSON.parse(await fs.readFile(path.join(root,'args.json'),'utf8'));}catch{await delay(20);}}
     throw new Error('Job did not launch: '+log);
+  },async editorialArgs(){
+    for(let i=0;i<100;i++) {try{return JSON.parse(await fs.readFile(path.join(root,'editorial-args.json'),'utf8'));}catch{await delay(20);}}
+    throw new Error('Editorial job did not launch: '+log);
   }};
 }
 export const post = (base, route, data) => fetch(base+route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});

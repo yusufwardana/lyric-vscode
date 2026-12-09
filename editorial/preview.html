@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111">
+<title>UNSOLICITED. — Preview Episode</title>
+<style>
+:root{color-scheme:dark;--paper:#f2f0eb;--red:#d92d32;--gray:#777;--panel:#171717}
+*{box-sizing:border-box}body{margin:0;background:#090909;color:var(--paper);font:14px/1.45 Inter,Arial,sans-serif}
+main{width:min(1400px,100%);margin:auto;padding:22px;display:grid;grid-template-columns:minmax(280px,390px) minmax(360px,1fr);gap:26px;align-items:start}
+.preview{width:100%;max-width:360px;aspect-ratio:9/16;background:#111;position:sticky;top:16px;margin:auto;box-shadow:0 18px 70px #0009}canvas{display:block;width:100%;height:100%}
+.kicker{font:11px "Courier New",monospace;letter-spacing:2px;color:var(--red)}h1{font-size:clamp(27px,4vw,42px);margin:6px 0;letter-spacing:-1.5px}p,.muted{color:#aaa}
+.panel{min-width:0}.card{background:var(--panel);border:1px solid #292929;padding:16px;margin:14px 0}
+button{border:1px solid #555;background:#191919;color:var(--paper);padding:10px 13px;cursor:pointer;font-weight:700}button.primary{background:var(--red);border-color:var(--red)}button:disabled{opacity:.4;cursor:not-allowed}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}input[type=range]{width:100%;accent-color:var(--red)}
+#time,.mono{font:12px "Courier New",monospace;color:var(--red)}.meta{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}.stat{border-top:1px solid #444;padding-top:8px}.stat b{display:block;font:11px "Courier New",monospace;color:#888}
+.wave-wrap{position:relative;background:#101010;border:1px solid #333;margin:10px 0}.wave-wrap canvas{width:100%;height:90px}.scene-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}.scene-list button{text-align:left;min-width:0}.scene-list button.active{border-color:var(--red)}small{display:block;color:#888;font-weight:400}
+textarea{width:100%;min-height:260px;background:#111;border:1px solid #444;color:#ddd;padding:12px;font:12px/1.5 "Courier New",monospace;resize:vertical}
+.status{min-height:24px;color:#aaa;font:12px "Courier New",monospace}.error{color:#ff7777}.note{border-left:2px solid var(--red);padding:10px 14px;background:#181818;color:#bbb}
+.pause-list{font:12px "Courier New",monospace;color:#aaa;max-height:120px;overflow:auto}.pause-list span{display:inline-block;margin:3px 8px 3px 0;padding:4px 7px;border:1px solid #444}
+a{color:#f2f0eb}
+@media(max-width:820px){main{grid-template-columns:1fr;padding:14px}.preview{position:relative;top:auto;width:min(100%,330px);margin-bottom:12px}.panel{max-width:760px;width:100%;margin:auto}}
+</style>
+</head>
+<body>
+<main>
+<section>
+ <div class="preview"><canvas id="frame" width="1080" height="1920"></canvas></div>
+ <div class="controls"><button class="primary" id="play" disabled>▶ Play VO</button><button id="restart" disabled>↺ Restart</button><button id="step">+1 Frame</button></div>
+ <input id="seek" type="range" min="0" max="10000" step="1" value="0" aria-label="Voice-over timeline" disabled>
+ <div id="time">Memuat episode…</div>
+ <div class="meta">
+  <div class="stat"><b>SCENE AKTIF</b><span id="scene">—</span></div>
+  <div class="stat"><b>DURASI AUDIO</b><span id="duration">—</span></div>
+  <div class="stat"><b>FRAME RATE</b><span id="fps">30 FPS</span></div>
+  <div class="stat"><b>EPISODE</b><span id="slug">—</span></div>
+ </div>
+ <div class="wave-wrap"><canvas id="wave" width="1000" height="180" aria-label="Waveform dan jeda terdeteksi"></canvas></div>
+ <div id="pauses" class="pause-list">Analisis jeda memakai audio yang tersimpan di server.</div>
+</section>
+<section class="panel">
+ <div class="kicker">UNSOLICITED. / EDITORIAL STUDIO</div><h1 id="title">Preview Episode</h1>
+ <p><a href="/editorial.html">← Kembali ke Studio</a> · <a id="report-link" href="#">Laporan</a></p>
+ <div class="card">
+  <h2 class="kicker">01 / VOICE-OVER</h2>
+  <div class="controls"><button id="analyze" disabled>Analyze pauses</button><button id="snap" disabled>Snap cuts to pauses</button></div>
+  <div id="file-status" class="status">Memuat audio dari server…</div>
+ </div>
+ <h2 class="kicker">02 / SCENE CUTS</h2><div id="scene-list" class="scene-list"></div>
+ <div class="card">
+  <h2 class="kicker">03 / TIMELINE.JSON</h2>
+  <textarea id="json" spellcheck="false" aria-label="Timeline JSON editor"></textarea>
+  <div class="controls"><button class="primary" id="save">Simpan ke Server</button><button id="reset">Reset dari Server</button></div>
+  <div id="status" class="status">Memuat timeline…</div>
+ </div>
+ <div class="note">Deteksi jeda berdasarkan volume (RMS), bukan pengenalan ucapan. Gunakan sebagai saran titik cut; tetap dengarkan dan koreksi manual. Menyimpan akan me-rescale timeline bila durasinya tidak cocok dengan audio.</div>
+</section>
+</main>
+<audio id="audio" preload="auto"></audio>
+<script type="module">
+import {renderFrame,sceneAt,validateTimeline} from "./spike-v2/renderer.mjs";
+import {rescaleTimelineToDuration,detectSilence,snapSceneCutsToSilence} from "./spike-v3/audio-timeline.mjs";
+const $=s=>document.querySelector(s),audio=$("#audio"),canvas=$("#frame"),ctx=canvas.getContext("2d",{alpha:false});
+const wave=$("#wave"),wctx=wave.getContext("2d"),seek=$("#seek"),playButton=$("#play"),status=$("#status"),editor=$("#json");
+const slug=new URLSearchParams(location.search).get("slug")||"";
+let baseTimeline=null,timeline=null,sourceJson="",decoded=null,silences=[],raf=0,playing=false,frameMs=1000/30,audioFileName="";
+const fmt=ms=>{const n=Math.max(0,Math.round(ms));return `${String(Math.floor(n/60000)).padStart(2,"0")}:${String(Math.floor(n/1000)%60).padStart(2,"0")}.${String(n%1000).padStart(3,"0")}`;};
+function setStatus(message,error=false){status.className=error?"status error":"status";status.textContent=message;}
+function drawFrame(ms){if(!timeline)return;const t=Math.max(0,Math.min(timeline.durationMs,ms));const scene=sceneAt(timeline,t);renderFrame(ctx,timeline,t);seek.value=String(t);$("#time").textContent=fmt(t)+" / "+fmt(timeline.durationMs);$("#scene").textContent=scene.id;document.querySelectorAll("[data-scene]").forEach(b=>b.classList.toggle("active",b.dataset.scene===scene.id));}
+function stop(){playing=false;cancelAnimationFrame(raf);playButton.textContent="▶ Play VO";}
+function tick(){if(!playing)return;const t=audio.currentTime*1000;drawFrame(t);if(audio.paused||audio.ended){stop();return;}raf=requestAnimationFrame(tick);}
+function renderScenes(){const host=$("#scene-list");host.replaceChildren();timeline.scenes.forEach(scene=>{const b=document.createElement("button");b.dataset.scene=scene.id;b.append(document.createTextNode(scene.id));const small=document.createElement("small");small.textContent=fmt(scene.startMs)+" — "+fmt(scene.endMs);b.append(small);b.addEventListener("click",()=>seekTo(scene.startMs));host.append(b);});}
+function applyTimeline(data,source){const errors=validateTimeline(data);if(errors.length){setStatus(errors.join(" "),true);return false;}stop();timeline=data;editor.value=source;seek.max=String(data.durationMs);$("#duration").textContent=fmt(data.durationMs);$("#fps").textContent=data.fps+" FPS";renderScenes();drawFrame(audio.src?audio.currentTime*1000:0);setStatus("Valid: "+data.scenes.length+" scene · "+fmt(data.durationMs));return true;}
+function seekTo(ms){if(!timeline)return;const t=Math.max(0,Math.min(timeline.durationMs,ms));if(audio.src&&Number.isFinite(audio.duration))audio.currentTime=Math.min(audio.duration,t/1000);drawFrame(t);}
+function drawWaveform(samples,sampleRate){wctx.clearRect(0,0,wave.width,wave.height);wctx.fillStyle="#101010";wctx.fillRect(0,0,wave.width,wave.height);const bucket=Math.max(1,Math.floor(samples.length/wave.width));wctx.fillStyle="#777";for(let x=0;x<wave.width;x++){let peak=0;for(let i=x*bucket;i<Math.min(samples.length,(x+1)*bucket);i++)peak=Math.max(peak,Math.abs(samples[i]));const h=Math.max(1,peak*wave.height*.85);wctx.fillRect(x,(wave.height-h)/2,1,h);}wctx.fillStyle="#d92d32";silences.forEach(r=>{const x=r.startMs/(samples.length/sampleRate*1000)*wave.width;const width=(r.endMs-r.startMs)/(samples.length/sampleRate*1000)*wave.width;wctx.globalAlpha=.25;wctx.fillRect(x,0,Math.max(2,width),wave.height);});wctx.globalAlpha=1;}
+function renderPauses(){const host=$("#pauses");host.replaceChildren();if(!silences.length){host.textContent="Tidak ada jeda panjang yang terdeteksi dengan ambang saat ini.";return;}silences.forEach(r=>{const tag=document.createElement("span");tag.textContent=fmt(r.startMs)+"–"+fmt(r.endMs);host.append(tag);});}
+async function decodeAudio(url){const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)throw new Error("Browser tidak mendukung Web Audio API.");const ac=new Ctx();try{const buffer=await ac.decodeAudioData(await (await fetch(url)).arrayBuffer());const mono=new Float32Array(buffer.length);for(let c=0;c<buffer.numberOfChannels;c++){const channel=buffer.getChannelData(c);for(let i=0;i<buffer.length;i++)mono[i]+=channel[i]/buffer.numberOfChannels;}return {mono,sampleRate:buffer.sampleRate,durationMs:buffer.duration*1000};}finally{await ac.close();}}
+playButton.addEventListener("click",async()=>{if(!audio.src)return;if(playing){audio.pause();stop();return;}if(audio.ended||audio.currentTime>=audio.duration)audio.currentTime=0;try{await audio.play();playing=true;playButton.textContent="Ⅱ Pause VO";raf=requestAnimationFrame(tick);}catch(error){setStatus("Audio gagal diputar: "+error.message,true);}});
+$("#restart").addEventListener("click",()=>{audio.pause();stop();seekTo(0);});
+$("#step").addEventListener("click",()=>{if(!timeline)return;audio.pause();stop();seekTo((audio.currentTime||0)*1000+frameMs);});
+seek.addEventListener("input",()=>{if(!timeline)return;audio.pause();stop();seekTo(Number(seek.value));});
+audio.addEventListener("timeupdate",()=>{if(!playing&&timeline)drawFrame(audio.currentTime*1000);});
+audio.addEventListener("ended",()=>{stop();drawFrame(timeline.durationMs);});
+$("#analyze").addEventListener("click",async()=>{if(!decoded)return;silences=detectSilence(decoded.mono,decoded.sampleRate,{thresholdDb:-38,minSilenceMs:180,windowMs:20});drawWaveform(decoded.mono,decoded.sampleRate);renderPauses();$("#snap").disabled=!silences.length;$("#file-status").textContent="Analisis selesai · "+silences.length+" jeda ditemukan (ambang -38 dB, minimal 180 ms).";});
+$("#snap").addEventListener("click",()=>{if(!silences.length)return;const next=snapSceneCutsToSilence(timeline,silences,{maxDistanceMs:900,minSceneMs:350});const source=JSON.stringify(next,null,2);if(applyTimeline(next,source))setStatus("Cut scene digeser ke jeda terdekat yang memenuhi batas aman. Tekan Simpan ke Server untuk menyimpan.");});
+$("#save").addEventListener("click",async()=>{try{const data=JSON.parse(editor.value);const r=await fetch(`/api/editorial/jobs/${encodeURIComponent(slug)}/timeline`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({timeline:data})});const body=await r.json().catch(()=>({}));if(!r.ok)throw new Error(body.error||("HTTP "+r.status));baseTimeline=body.timeline;applyTimeline(body.timeline,JSON.stringify(body.timeline,null,2));setStatus(body.rescaled?"Tersimpan (timeline di-rescale ke durasi audio).":"Tersimpan ke server.");}catch(error){setStatus("Gagal menyimpan: "+error.message,true);}});
+$("#reset").addEventListener("click",()=>{if(baseTimeline)applyTimeline(baseTimeline,JSON.stringify(baseTimeline,null,2));});
+window.addEventListener("beforeunload",()=>{stop();});
+async function boot(){
+  if(!slug){setStatus("Slug episode tidak ada di URL (?slug=...). Buka dari halaman Studio.",true);return;}
+  $("#slug").textContent=slug;
+  $("#report-link").href=`/output/editorial/${encodeURIComponent(slug)}/REPORT.md`;
+  try{
+    const prep=await (await fetch(`/output/editorial/${encodeURIComponent(slug)}/prepare.json`)).json();
+    $("#title").textContent=prep.title||slug;
+    audioFileName=prep.audio||"voiceover.wav";
+    const res=await fetch(`/api/editorial/jobs/${encodeURIComponent(slug)}/timeline`);
+    if(!res.ok)throw new Error("HTTP "+res.status);
+    baseTimeline=await res.json();
+    applyTimeline(baseTimeline,JSON.stringify(baseTimeline,null,2));
+    const audioUrl=`/output/editorial/${encodeURIComponent(slug)}/${encodeURIComponent(audioFileName)}`;
+    audio.src=audioUrl;
+    await new Promise((resolve,reject)=>{audio.onloadedmetadata=resolve;audio.onerror=()=>reject(new Error("Audio tidak dapat diputar oleh browser."));});
+    $("#file-status").textContent=audioFileName+" · "+fmt(audio.duration*1000);
+    seek.disabled=false;playButton.disabled=false;$("#restart").disabled=false;$("#analyze").disabled=false;
+    decoded=await decodeAudio(audioUrl);
+    drawWaveform(decoded.mono,decoded.sampleRate);
+  }catch(error){setStatus("Gagal memuat episode: "+error.message,true);}
+}
+boot();
+</script>
+</body>
+</html>

@@ -10,7 +10,7 @@
     "dev": "node server.mjs",
     "start": "node server.mjs",
     "ugc": "node ugc.mjs",
-    "test": "node --test tests/lrclib.test.mjs tests/server.test.mjs tests/wizard.test.mjs tests/pipeline.test.mjs tests/wizard-lifecycle.test.mjs tests/editorial-renderer.test.mjs tests/editorial-scene-system.test.mjs tests/editorial-voice-timeline.test.mjs"
+    "test": "node --test tests/lrclib.test.mjs tests/server.test.mjs tests/wizard.test.mjs tests/pipeline.test.mjs tests/wizard-lifecycle.test.mjs tests/editorial-renderer.test.mjs tests/editorial-scene-system.test.mjs tests/editorial-voice-timeline.test.mjs tests/editorial-renderer-v2.test.mjs tests/editorial-render.test.mjs tests/editorial-server.test.mjs"
   },
   "type": "module",
   "version": "1.0.0"

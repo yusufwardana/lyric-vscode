@@ -9,6 +9,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { hasValue, normalizeRenderOptions } from './scripts/render_options.mjs';
 import { searchLrclib, rankTracks, cleanAlbum } from './scripts/lrclib.mjs';
+import {
+  AUDIO_EXTS, MAX_AUDIO_BYTES, isValidSlug as isEditorialSlug,
+  parseTimeline, probeAudio, reconcileTimelineWithAudio, slugifyTitle,
+} from './scripts/editorial.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -26,24 +30,27 @@ const MIME = {
   '.ttf': 'font/ttf', '.log': 'text/plain; charset=utf-8',
 };
 
-let runningJob = null; // { id, slug, proc }
+let runningJob = null; // { id, slug, proc, kind: 'lyric' | 'editorial' }
+
+const editorialDir = (slug) => path.join(OUTPUT, 'editorial', slug);
 
 const slugifySong = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'song';
-function startJob(args, slug) {
+function startJob(args, slug, opts = {}) {
   const id = `${slug}-${Date.now().toString(36)}`;
   // detached: job jalan sebagai process-group sendiri — cancel bisa kill
   // SELURUH grup (ugc.mjs + preview server + Whisper/Playwright) sekaligus.
   // Tanpa ini, SIGTERM ke node yang sedang spawnSync (QA/yt-dlp/outro)
   // tidak diproses sampai subprocess selesai, dan preview server bisa yatim.
-  const dir = path.join(OUTPUT, slug);
+  const dir = opts.dir || path.join(OUTPUT, slug);
+  const label = opts.label ?? (args.includes('--song') ? args[args.indexOf('--song') + 1] : slug);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'status.json'), JSON.stringify({ slug, song: args[args.indexOf('--song') + 1], step: 0, totalSteps: 11, done: false, error: null, detail: 'Memulai job', updatedAt: new Date().toISOString() }));
+  fs.writeFileSync(path.join(dir, 'status.json'), JSON.stringify({ slug, song: label, step: 0, totalSteps: opts.totalSteps || 11, done: false, error: null, detail: 'Memulai job', updatedAt: new Date().toISOString() }));
   const proc = spawn(process.execPath, args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
   // Drain stdout/stderr — tanpa consumer, pipe penuh (64 KB) bisa memblokir
   // child yang banyak print (ugc.mjs menulis log ke console).
   proc.stdout.on('data', () => {});
   proc.stderr.on('data', () => {});
-  runningJob = { id, slug, proc };
+  runningJob = { id, slug, proc, kind: opts.kind || 'lyric' };
   proc.on('exit', () => { if (runningJob && runningJob.id === id) runningJob = null; });
   proc.on('error', (error) => {
     if (runningJob && runningJob.id === id) runningJob = null;
@@ -139,7 +146,7 @@ function pushRenderOpts(args, data) {
 function listJobs() {
   if (!fs.existsSync(OUTPUT)) return [];
   return fs.readdirSync(OUTPUT, { withFileTypes: true })
-    .filter((d) => d.isDirectory())
+    .filter((d) => d.isDirectory() && d.name !== 'editorial')
     .map((d) => {
       const s = path.join(OUTPUT, d.name, 'status.json');
       if (!fs.existsSync(s)) return { id: d.name, slug: d.name };
@@ -171,6 +178,97 @@ async function searchTracks(query) {
     }));
   lrclibCache.set(key, { at: Date.now(), value: results });
   return results;
+}
+
+// ---- Status & cancel bersama (dipakai job lirik dan job editorial) ----
+// Status diperkaya (tanpa mengubah isi file status.json):
+// - stepElapsedSec, alive (server masih memantau proses job ini), stalled
+//   (belum selesai tapi prosesnya tidak terpantau — job tidak akan lanjut).
+function statusResponse(dir, slug, kind, res) {
+  const f = path.join(dir, 'status.json');
+  if (!fs.existsSync(f)) return send(res, 404, JSON.stringify({ error: 'Job tidak ditemukan' }));
+  let s;
+  try { s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return send(res, 500, JSON.stringify({ error: 'status.json rusak' })); }
+  const alive = !!(runningJob && runningJob.slug === slug && runningJob.kind === kind);
+  const since = s.stepStartedAt || s.updatedAt;
+  const stepElapsedSec = since ? Math.max(0, Math.round((Date.now() - new Date(since).getTime()) / 1000)) : null;
+  const stalled = !s.done && !alive;
+  return send(res, 200, JSON.stringify({ ...s, stepElapsedSec, alive, stalled }));
+}
+function cancelResponse(dir, slug, kind, res) {
+  const f = path.join(dir, 'status.json');
+  if (!fs.existsSync(f)) return send(res, 404, JSON.stringify({ error: 'Job tidak ditemukan: ' + slug }));
+  let s;
+  try { s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return send(res, 500, JSON.stringify({ error: 'status.json rusak' })); }
+  if (s.done) return send(res, 409, JSON.stringify({ error: 'Job sudah selesai (' + (s.error ? 'gagal: ' + s.error : 'selesai') + ') — tidak ada yang dibatalkan.' }));
+  const job = runningJob && runningJob.slug === slug && runningJob.kind === kind ? runningJob : null;
+  if (job) {
+    killJobProc(job.proc, 'SIGTERM');
+    setTimeout(() => { killJobProc(job.proc, 'SIGKILL'); }, 5000);
+  }
+  const cancelled = { ...s, detail: 'Dibatalkan user', updatedAt: new Date().toISOString(), done: true, error: 'Dibatalkan user' };
+  fs.writeFileSync(f, JSON.stringify(cancelled, null, 2));
+  return send(res, 200, JSON.stringify({ ok: true, slug, cancelled: true, wasRunning: !!job }));
+}
+function listEditorialJobs() {
+  const base = path.join(OUTPUT, 'editorial');
+  if (!fs.existsSync(base)) return [];
+  return fs.readdirSync(base, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => {
+      const s = path.join(base, d.name, 'status.json');
+      if (!fs.existsSync(s)) return { id: d.name, slug: d.name };
+      try { return { ...JSON.parse(fs.readFileSync(s, 'utf8')), slug: d.name }; } catch { return { id: d.name, slug: d.name }; }
+    })
+    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+}
+// Parser multipart/form-data minimal (hanya untuk upload audio editorial):
+// field teks + file, batas total 50 MB + overhead. Bukan parser umum.
+function parseMultipart(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const m = /multipart\/form-data;\s*boundary=(?:"([^"]+)"|([^;]+))/.exec(req.headers['content-type'] || '');
+    if (!m) return reject(Object.assign(new Error('Content-Type harus multipart/form-data'), { status: 400 }));
+    const boundary = Buffer.from('--' + (m[1] || m[2]).trim());
+    const chunks = [];
+    let size = 0, tooLarge = false;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > maxBytes) { tooLarge = true; req.destroy(); } else chunks.push(c);
+    });
+    req.on('error', reject);
+    req.on('end', () => {
+      if (tooLarge) return reject(Object.assign(new Error('Upload terlalu besar (maks 50 MB)'), { status: 413 }));
+      try { resolve(splitMultipart(Buffer.concat(chunks), boundary)); }
+      catch (e) { reject(Object.assign(new Error('Body multipart tidak dapat dibaca: ' + e.message), { status: 400 })); }
+    });
+  });
+}
+function splitMultipart(buf, boundary) {
+  const fields = {}, files = [];
+  let pos = buf.indexOf(boundary);
+  if (pos < 0) throw new Error('boundary tidak ditemukan');
+  while (true) {
+    const headStart = pos + boundary.length + 2; // lewati boundary + CRLF
+    const headEnd = buf.indexOf('\r\n\r\n', headStart);
+    if (headEnd < 0) break;
+    const headers = buf.subarray(headStart, headEnd).toString('utf8');
+    const nameMatch = /name="([^"]+)"/.exec(headers);
+    const fileMatch = /filename="([^"]*)"/.exec(headers);
+    const next = buf.indexOf(boundary, headEnd + 4);
+    if (next < 0) break;
+    const body = buf.subarray(headEnd + 4, next - 2); // buang CRLF sebelum boundary
+    if (nameMatch) {
+      if (fileMatch && fileMatch[1] !== '') {
+        files.push({ name: nameMatch[1], filename: fileMatch[1], data: Buffer.from(body) });
+      } else {
+        fields[nameMatch[1]] = body.toString('utf8');
+      }
+    }
+    // boundary penutup diakhiri "--"; berhenti setelahnya.
+    pos = next;
+    if (buf.subarray(next + boundary.length, next + boundary.length + 2).toString() === '--') break;
+  }
+  return { fields, files };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -281,15 +379,7 @@ const server = http.createServer(async (req, res) => {
   if (p.startsWith('/api/jobs/') && p.endsWith('/status') && req.method === 'GET') {
     const slug = decodeURIComponent(p.split('/')[3]);
     if (!/^[a-z0-9-]+$/.test(slug)) return send(res, 400, JSON.stringify({ error: 'Slug tidak valid' }));
-    const f = path.join(OUTPUT, slug, 'status.json');
-    if (!fs.existsSync(f)) return send(res, 404, JSON.stringify({ error: 'Job tidak ditemukan' }));
-    let s;
-    try { s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return send(res, 500, JSON.stringify({ error: 'status.json rusak' })); }
-    const alive = !!(runningJob && runningJob.slug === slug);
-    const since = s.stepStartedAt || s.updatedAt;
-    const stepElapsedSec = since ? Math.max(0, Math.round((Date.now() - new Date(since).getTime()) / 1000)) : null;
-    const stalled = !s.done && !alive;
-    return send(res, 200, JSON.stringify({ ...s, stepElapsedSec, alive, stalled }));
+    return statusResponse(path.join(OUTPUT, slug), slug, 'lyric', res);
   }
   // Batalkan job: kill proses bila masih terpantau server, lalu tandai
   // status.json sebagai dibatalkan supaya UI berhenti polling dan user bisa
@@ -300,24 +390,140 @@ const server = http.createServer(async (req, res) => {
   if (p.startsWith('/api/jobs/') && p.endsWith('/cancel') && req.method === 'POST') {
     const slug = decodeURIComponent(p.split('/')[3]);
     if (!/^[a-z0-9-]+$/.test(slug)) return send(res, 400, JSON.stringify({ error: 'Slug tidak valid' }));
-    const f = path.join(OUTPUT, slug, 'status.json');
-    if (!fs.existsSync(f)) return send(res, 404, JSON.stringify({ error: 'Job tidak ditemukan: ' + slug }));
-    let s;
-    try { s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return send(res, 500, JSON.stringify({ error: 'status.json rusak' })); }
-    if (s.done) return send(res, 409, JSON.stringify({ error: 'Job sudah selesai (' + (s.error ? 'gagal: ' + s.error : 'selesai') + ') — tidak ada yang dibatalkan.' }));
-    const job = runningJob && runningJob.slug === slug ? runningJob : null;
-    if (job) {
-      // Kill grup: SIGTERM ke seluruh grup (node + preview server + anak
-      // Whisper/Playwright). Penting saat node sedang spawnSync (QA/yt-dlp):
-      // handler SIGTERM-nya tidak bisa jalan selama event loop terblokir,
-      // tapi sinyal grup tetap membunuh semua proses sekaligus.
-      killJobProc(job.proc, 'SIGTERM');
-      // Paksa mati bila 5 dtk kemudian belum keluar (pengaman saja).
-      setTimeout(() => { killJobProc(job.proc, 'SIGKILL'); }, 5000);
+    return cancelResponse(path.join(OUTPUT, slug), slug, 'lyric', res);
+  }
+  // ---- UNSOLICITED. Editorial Studio (pipeline paralel, lirik tidak diubah) ----
+  if (p === '/editorial' || p === '/editorial.html') {
+    return sendFile(req, res, path.join(ROOT, 'public', 'editorial.html'));
+  }
+  if (p === '/editorial/preview.html') {
+    return sendFile(req, res, path.join(ROOT, 'editorial', 'preview.html'));
+  }
+  // File statis eksperimen editorial (spike-v1/v2/v3, renderer, render page).
+  if (p.startsWith('/editorial/')) {
+    const rel = decodeURIComponent(p.slice('/editorial/'.length));
+    const full = path.resolve(ROOT, 'editorial', rel);
+    if (!inside(path.join(ROOT, 'editorial'), full) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
+      return send(res, 404, JSON.stringify({ error: 'File tidak ditemukan' }));
     }
-    const cancelled = { ...s, detail: 'Dibatalkan user', updatedAt: new Date().toISOString(), done: true, error: 'Dibatalkan user' };
-    fs.writeFileSync(f, JSON.stringify(cancelled, null, 2));
-    return send(res, 200, JSON.stringify({ ok: true, slug, cancelled: true, wasRunning: !!job }));
+    return sendFile(req, res, full);
+  }
+  if (p === '/api/editorial/jobs' && req.method === 'GET') {
+    return send(res, 200, JSON.stringify({ jobs: listEditorialJobs(), running: runningJob && runningJob.kind === 'editorial' ? runningJob.id : null }));
+  }
+  // Prepare editorial: upload voice-over + timeline JSON (multipart).
+  // Validasi timeline, inspeksi durasi audio asli (ffprobe), samakan timeline
+  // dengan durasi audio bila selisih > 50 ms, lalu simpan artefak proyek.
+  // Tidak menjalankan job render — itu tugas /api/editorial/generate.
+  if (p === '/api/editorial/prepare' && req.method === 'POST') {
+    let parsed;
+    try { parsed = await parseMultipart(req, MAX_AUDIO_BYTES + 1024 * 1024); }
+    catch (e) { return send(res, e.status || 400, JSON.stringify({ error: e.message })); }
+    const title = (parsed.fields.title || '').trim();
+    if (!title) return send(res, 400, JSON.stringify({ error: 'Judul episode wajib diisi.' }));
+    const slug = slugifyTitle(title);
+    if (!isEditorialSlug(slug)) return send(res, 400, JSON.stringify({ error: 'Judul episode tidak menghasilkan slug yang valid.' }));
+    const tlFile = parsed.files.find((f) => f.name === 'timeline');
+    const timelineRaw = tlFile ? tlFile.data.toString('utf8') : (parsed.fields.timeline || '');
+    if (!timelineRaw.trim()) return send(res, 400, JSON.stringify({ error: 'Timeline JSON wajib diisi (field timeline atau file timeline.json).' }));
+    const { timeline, errors } = parseTimeline(timelineRaw);
+    if (errors.length) return send(res, 400, JSON.stringify({ error: 'Timeline tidak valid: ' + errors.join(' ') }));
+    const audioFile = parsed.files.find((f) => f.name === 'audio');
+    if (!audioFile) return send(res, 400, JSON.stringify({ error: 'File audio voice-over wajib diunggah.' }));
+    const ext = path.extname(audioFile.filename || '').toLowerCase();
+    if (!AUDIO_EXTS.has(ext)) return send(res, 400, JSON.stringify({ error: 'Format audio tidak didukung (harus wav/mp3/m4a/aac/ogg).' }));
+    if (audioFile.data.length > MAX_AUDIO_BYTES) return send(res, 413, JSON.stringify({ error: 'Audio terlalu besar (maks 50 MB).' }));
+    if (runningJob && runningJob.kind === 'editorial' && runningJob.slug === slug) {
+      return send(res, 409, JSON.stringify({ error: 'Ada job editorial yang sedang berjalan untuk slug ini: ' + runningJob.id }));
+    }
+    const dir = editorialDir(slug);
+    fs.mkdirSync(dir, { recursive: true });
+    const audioOut = path.join(dir, 'voiceover' + ext);
+    fs.writeFileSync(audioOut, audioFile.data);
+    let audio;
+    try { audio = probeAudio(audioOut); }
+    catch (e) { fs.rmSync(audioOut, { force: true }); return send(res, 400, JSON.stringify({ error: e.message })); }
+    const { timeline: finalTimeline, rescaled } = reconcileTimelineWithAudio(timeline, audio.durationMs);
+    fs.writeFileSync(path.join(dir, 'timeline.json'), JSON.stringify(finalTimeline, null, 2) + '\n');
+    const prepare = {
+      slug, title, timeline: 'timeline.json', audio: path.basename(audioOut),
+      durationMs: finalTimeline.durationMs, fps: finalTimeline.fps, scenes: finalTimeline.scenes.length,
+      audioDurationMs: audio.durationMs, audioCodec: audio.codec, audioSampleRate: audio.sampleRate,
+      rescaled, rescaledFromMs: rescaled ? timeline.durationMs : null,
+    };
+    fs.writeFileSync(path.join(dir, 'prepare.json'), JSON.stringify(prepare, null, 2) + '\n');
+    fs.writeFileSync(path.join(dir, 'status.json'), JSON.stringify({
+      slug, song: title, step: 0, totalSteps: 7, done: true, error: null,
+      detail: 'Prepare selesai — timeline + audio tersimpan, siap digenerate',
+      updatedAt: new Date().toISOString(),
+    }, null, 2));
+    return send(res, 200, JSON.stringify(prepare));
+  }
+  if (p.startsWith('/api/editorial/jobs/') && p.endsWith('/timeline') && req.method === 'GET') {
+    const slug = decodeURIComponent(p.split('/')[4]);
+    if (!isEditorialSlug(slug)) return send(res, 400, JSON.stringify({ error: 'Slug tidak valid' }));
+    const f = path.join(editorialDir(slug), 'timeline.json');
+    if (!fs.existsSync(f)) return send(res, 404, JSON.stringify({ error: 'Timeline tidak ditemukan — jalankan prepare dulu.' }));
+    return send(res, 200, fs.readFileSync(f, 'utf8'));
+  }
+  // Simpan timeline hasil edit. Bila durasi tidak cocok dengan audio,
+  // timeline di-rescale otomatis (perilaku v3) dan hasilnya dikembalikan.
+  if (p.startsWith('/api/editorial/jobs/') && p.endsWith('/timeline') && req.method === 'POST') {
+    const slug = decodeURIComponent(p.split('/')[4]);
+    if (!isEditorialSlug(slug)) return send(res, 400, JSON.stringify({ error: 'Slug tidak valid' }));
+    if (runningJob && runningJob.kind === 'editorial' && runningJob.slug === slug) {
+      return send(res, 409, JSON.stringify({ error: 'Ada job editorial yang sedang berjalan untuk slug ini.' }));
+    }
+    return readJsonBody(req, res, (data) => {
+      const dir = editorialDir(slug);
+      const audioCandidates = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^voiceover\.(wav|mp3|m4a|aac|ogg)$/i.test(f)) : [];
+      if (!fs.existsSync(path.join(dir, 'timeline.json')) || !audioCandidates.length) {
+        return send(res, 404, JSON.stringify({ error: 'Proyek editorial tidak ditemukan — jalankan prepare dulu.' }));
+      }
+      const { timeline, errors } = parseTimeline(data.timeline);
+      if (errors.length) return send(res, 400, JSON.stringify({ error: 'Timeline tidak valid: ' + errors.join(' ') }));
+      let audio;
+      try { audio = probeAudio(path.join(dir, audioCandidates[0])); }
+      catch (e) { return send(res, 400, JSON.stringify({ error: e.message })); }
+      const { timeline: finalTimeline, rescaled } = reconcileTimelineWithAudio(timeline, audio.durationMs);
+      fs.writeFileSync(path.join(dir, 'timeline.json'), JSON.stringify(finalTimeline, null, 2) + '\n');
+      return send(res, 200, JSON.stringify({ slug, durationMs: finalTimeline.durationMs, scenes: finalTimeline.scenes.length, rescaled, timeline: finalTimeline }));
+    });
+  }
+  if (p === '/api/editorial/generate' && req.method === 'POST') {
+    if (runningJob) return send(res, 409, JSON.stringify({ error: 'Ada job yang sedang berjalan: ' + runningJob.id + '. Tunggu sampai selesai.' }));
+    return readJsonBody(req, res, (data) => {
+      const slug = String(data.slug || '');
+      if (!isEditorialSlug(slug)) return send(res, 400, JSON.stringify({ error: 'Slug tidak valid.' }));
+      const dir = editorialDir(slug);
+      if (!fs.existsSync(path.join(dir, 'timeline.json')) || !fs.existsSync(path.join(dir, 'prepare.json'))) {
+        return send(res, 404, JSON.stringify({ error: 'Proyek editorial tidak ditemukan — jalankan prepare dulu.' }));
+      }
+      const fps = data.fps === undefined || data.fps === '' ? 30 : Number(data.fps);
+      if (!Number.isInteger(fps) || fps < 1 || fps > 120) return send(res, 400, JSON.stringify({ error: 'fps harus integer 1–120.' }));
+      const smokeFrames = data.smokeFrames === undefined || data.smokeFrames === '' ? null : Number(data.smokeFrames);
+      if (smokeFrames !== null && (!Number.isInteger(smokeFrames) || smokeFrames < 1)) return send(res, 400, JSON.stringify({ error: 'smokeFrames harus integer positif.' }));
+      let prep;
+      try { prep = JSON.parse(fs.readFileSync(path.join(dir, 'prepare.json'), 'utf8')); } catch { return send(res, 400, JSON.stringify({ error: 'prepare.json rusak' })); }
+      const args = ['editorial.mjs', '--slug', slug,
+        '--timeline', path.join(dir, 'timeline.json'),
+        '--audio', path.join(dir, prep.audio || 'voiceover.wav'),
+        '--title', String(prep.title || slug),
+        '--fps', String(fps),
+        '--out', dir, '--force'];
+      if (smokeFrames) args.push('--smoke-frames', String(smokeFrames));
+      return send(res, 200, JSON.stringify(startJob(args, slug, { dir, label: prep.title || slug, totalSteps: 7, kind: 'editorial' })));
+    });
+  }
+  if (p.startsWith('/api/editorial/jobs/') && p.endsWith('/status') && req.method === 'GET') {
+    const slug = decodeURIComponent(p.split('/')[4]);
+    if (!isEditorialSlug(slug)) return send(res, 400, JSON.stringify({ error: 'Slug tidak valid' }));
+    return statusResponse(editorialDir(slug), slug, 'editorial', res);
+  }
+  if (p.startsWith('/api/editorial/jobs/') && p.endsWith('/cancel') && req.method === 'POST') {
+    const slug = decodeURIComponent(p.split('/')[4]);
+    if (!isEditorialSlug(slug)) return send(res, 400, JSON.stringify({ error: 'Slug tidak valid' }));
+    return cancelResponse(editorialDir(slug), slug, 'editorial', res);
   }
   if (p.startsWith('/output/')) {
     const rel = decodeURIComponent(p.slice('/output/'.length));

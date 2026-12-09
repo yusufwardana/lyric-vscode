@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>UNSOLICITED. — Editorial render (headless)</title>
+<style>html,body{margin:0;background:#111}canvas{display:block;width:1080px;height:1920px}</style>
+</head>
+<body>
+<canvas id="frame" width="1080" height="1920"></canvas>
+<script type="module">
+import { renderFrame, sceneAt, validateTimeline } from "./spike-v2/renderer.mjs";
+const canvas = document.getElementById("frame");
+const ctx = canvas.getContext("2d", { alpha: false });
+const params = new URLSearchParams(location.search);
+const timelineUrl = params.get("timeline");
+let timeline = null;
+try {
+  const res = await fetch(timelineUrl);
+  if (!res.ok) throw new Error("HTTP " + res.status + " saat memuat timeline");
+  timeline = await res.json();
+  const errors = validateTimeline(timeline);
+  if (errors.length) throw new Error(errors.join(" "));
+} catch (error) {
+  document.title = "ERROR: " + error.message;
+  window.__editorialError = String(error.message || error);
+}
+// Deterministic seek used by the headless renderer: draw the frame for
+// time t (seconds) and report the active scene. Same contract shape as
+// the lyric engine's window.__seek.
+window.__seek = (t) => {
+  if (!timeline) throw new Error(window.__editorialError || "timeline belum dimuat");
+  const ms = Math.max(0, Math.min(timeline.durationMs, Math.round(t * 1000)));
+  renderFrame(ctx, timeline, ms);
+  const scene = sceneAt(timeline, ms);
+  return { finite: Number.isFinite(ms), timeMs: ms, scene: scene?.id || null };
+};
+window.__editorial = {
+  get ready() { return !!timeline; },
+  get durationMs() { return timeline?.durationMs ?? 0; },
+  get scenes() { return timeline?.scenes?.length ?? 0; },
+};
+</script>
+</body>
+</html>

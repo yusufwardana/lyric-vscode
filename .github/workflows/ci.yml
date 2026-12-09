@@ -42,6 +42,10 @@ jobs:
         run: |
           node --check server.mjs
           node --check ugc.mjs
+          node --check editorial.mjs
+          node --check scripts/editorial.mjs
+          node --check scripts/editorial_render.mjs
+          node --check scripts/editorial_qa.mjs
           node --check editorial/spike-v1/renderer.mjs
           node --check editorial/spike-v2/renderer.mjs
           node --check editorial/spike-v3/audio-timeline.mjs

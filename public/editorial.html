@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UNSOLICITED. — Editorial Studio</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #111; color: #f2f0eb; font-family: Inter, Arial, sans-serif; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -1px; }
+  h1 span { color: #d92d32; }
+  p.sub { color: #aaa; margin: 0 0 24px; font-size: 14px; line-height: 1.6; }
+  .card { background: #171717; border: 1px solid #292929; border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; }
+  label { display: block; font-size: 13px; color: #aaa; margin: 12px 0 5px; }
+  input, select, textarea { width: 100%; background: #101010; border: 1px solid #444; color: #f2f0eb; border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 14px; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid #d92d32; border-color: #d92d32; }
+  textarea { line-height: 1.6; resize: vertical; font-family: "Courier New", monospace; font-size: 12px; }
+  button { width: 100%; margin-top: 18px; background: #d92d32; color: #fff; border: 0; border-radius: 8px; padding: 12px; font: inherit; font-weight: 700; font-size: 15px; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  button.secondary { background: #292929; color: #f2f0eb; }
+  .btn-sm { display: inline-block; width: auto; margin: 8px 8px 0 0; padding: 7px 12px; font-size: 13px; background: #292929; color: #f2f0eb; }
+  a { color: #f2f0eb; }
+  a.dl { display: inline-block; margin: 6px 8px 0 0; color: #ff8a8a; font-size: 13px; }
+  .muted { color: #aaa; font-size: 12px; line-height: 1.6; }
+  .banner { border-radius: 8px; padding: 12px; margin: 12px 0; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+  .banner.warn { background: #2a1a03; border: 1px solid #d4a017; color: #fde68a; }
+  .banner.err { background: #2a0a12; border: 1px solid #d92d32; color: #fecdd3; }
+  .banner.ok { background: #052e22; border: 1px solid #34d399; color: #a7f3d0; }
+  .job { border-bottom: 1px solid #292929; padding: 8px 0; font-size: 13px; }
+  .job a { color: #ff8a8a; text-decoration: none; }
+  .hidden { display: none; }
+  .thumb { width: 100%; height: auto; border-radius: 8px; border: 1px solid #292929; margin-top: 10px; }
+  video.thumb { max-height: 540px; background: #000; object-fit: contain; }
+  .row { display: flex; gap: 12px; }
+  .row > div { flex: 1; min-width: 0; }
+  @media (max-width: 560px) { .wrap { padding: 20px 12px 40px; } .row { flex-direction: column; gap: 0; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>UNSOLICITED<span>.</span> Editorial Studio</h1>
+  <p class="sub">Video vertikal 9:16, Bahasa Indonesia, 45–60 detik. Unggah voice-over, atur scene, render MP4 1080×1920 @30fps. Pipeline lirik tetap terpisah di <a href="/">Lyric //VSCode</a>.</p>
+
+  <div class="card">
+    <h2>Langkah 1 — Episode + voice-over</h2>
+    <form id="prepForm">
+      <label for="title">Judul episode *</label>
+      <input id="title" placeholder="In This Economy? — Episode 001" required>
+      <label for="audio">File audio voice-over * (wav/mp3/m4a/aac/ogg, maks 50 MB)</label>
+      <input id="audio" type="file" accept="audio/*" required>
+      <label for="timeline">Timeline JSON (scene, waktu, teks layar, layout, motion)</label>
+      <textarea id="timeline" rows="14" spellcheck="false"></textarea>
+      <button id="prepBtn" type="submit">Simpan Episode →</button>
+    </form>
+    <div id="prepMsg"></div>
+    <p class="muted">Contoh timeline dimuat otomatis dari spike-v2. Durasi timeline disamakan dengan durasi audio asli bila selisihnya &gt; 50 ms. Belum ada TTS — voice-over diunggah sebagai file audio.</p>
+  </div>
+
+  <div class="card hidden" id="genCard">
+    <h2>Langkah 2 — Render</h2>
+    <p class="muted" id="prepInfo"></p>
+    <div class="row">
+      <div>
+        <label for="fps">Frame rate</label>
+        <select id="fps"><option value="30" selected>30 fps</option><option value="60">60 fps</option></select>
+      </div>
+      <div>
+        <label for="mode">Mode render</label>
+        <select id="mode"><option value="">Render penuh</option><option value="30">Smoke test (30 frame)</option></select>
+      </div>
+    </div>
+    <button id="genBtn" type="button">Render MP4 →</button>
+    <button id="previewBtn" type="button" class="secondary">Buka Preview Episode</button>
+    <div id="genMsg"></div>
+    <div id="genStatus"></div>
+  </div>
+
+  <div class="card hidden" id="resultCard">
+    <h2>Hasil</h2>
+    <video id="videoPlayer" controls playsinline preload="metadata" class="thumb hidden"></video>
+    <img id="sheetImg" class="thumb hidden" alt="Contact sheet 12 frame">
+    <div id="links"></div>
+    <div id="resultMsg"></div>
+  </div>
+
+  <div class="card">
+    <h2>Episode sebelumnya</h2>
+    <div id="jobs"><p class="muted">Memuat…</p></div>
+  </div>
+</main>
+<script>
+let currentSlug = null, pollTimer = null;
+const $ = (id) => document.getElementById(id);
+function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function banner(id, kind, html) { $(id).innerHTML = html ? `<div class="banner ${kind}">${html}</div>` : ''; }
+function outputUrl(file) { return '/output/editorial/' + encodeURIComponent(currentSlug) + '/' + file.split('/').map(encodeURIComponent).join('/'); }
+
+async function loadExample() {
+  try {
+    const r = await fetch('/editorial/spike-v2/timeline.json');
+    $('timeline').value = await r.text();
+  } catch { $('timeline').value = ''; }
+}
+loadExample();
+
+async function loadJobs() {
+  try {
+    const j = await (await fetch('/api/editorial/jobs')).json();
+    const el = $('jobs');
+    if (!j.jobs.length) { el.innerHTML = '<p class="muted">Belum ada episode.</p>'; return; }
+    el.innerHTML = j.jobs.map(x => {
+      const state = x.done ? (x.error ? '❌ gagal' : '✅ selesai') : '⏳ langkah ' + (x.step || 0) + '/' + (x.totalSteps || 7);
+      return `<div class="job"><a href="/editorial/preview.html?slug=${encodeURIComponent(x.slug)}">${esc(x.song || x.slug)}</a> — ${state} <span class="muted">${esc(x.detail || '')}</span></div>`;
+    }).join('');
+  } catch { /* diam */ }
+}
+loadJobs();
+setInterval(loadJobs, 10000);
+
+$('prepForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const btn = $('prepBtn');
+  btn.disabled = true;
+  banner('prepMsg', '', '');
+  const fd = new FormData();
+  fd.append('title', $('title').value.trim());
+  fd.append('timeline', $('timeline').value);
+  const file = $('audio').files[0];
+  if (file) fd.append('audio', file);
+  try {
+    const r = await fetch('/api/editorial/prepare', { method: 'POST', body: fd });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(body.error || ('HTTP ' + r.status));
+    currentSlug = body.slug;
+    banner('prepMsg', 'ok', `✅ Episode tersimpan: <strong>${esc(body.title)}</strong> · ${body.scenes} scene · ${(body.durationMs / 1000).toFixed(2)} dtk · audio ${esc(body.audioCodec || '')}${body.rescaled ? ` · timeline di-rescale dari ${(body.rescaledFromMs / 1000).toFixed(2)} dtk` : ''}`);
+    $('prepInfo').textContent = `Slug: ${body.slug} · ${(body.durationMs / 1000).toFixed(2)} dtk · ${body.scenes} scene.`;
+    $('genCard').classList.remove('hidden');
+    $('resultCard').classList.add('hidden');
+    loadJobs();
+  } catch (e) {
+    banner('prepMsg', 'err', '❌ Gagal menyimpan episode: ' + esc(e.message));
+  } finally { btn.disabled = false; }
+});
+
+$('previewBtn').addEventListener('click', () => {
+  if (currentSlug) location.href = '/editorial/preview.html?slug=' + encodeURIComponent(currentSlug);
+});
+
+function stopPolling() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
+async function pollStatus() {
+  if (!currentSlug) return;
+  try {
+    const s = await (await fetch(`/api/editorial/jobs/${encodeURIComponent(currentSlug)}/status`)).json();
+    $('genStatus').innerHTML = s.done
+      ? (s.error ? `<div class="banner err">❌ Gagal di langkah ${s.step || '?'}: ${esc(s.error)}</div>` : '')
+      : `<p class="muted">⏳ Langkah ${s.step || 0}/7 — ${esc(s.detail || '')}${s.stepElapsedSec != null ? ' · sudah ' + s.stepElapsedSec + ' dtk' : ''}</p>${s.stalled ? '<div class="banner err">⚠️ Proses job berhenti tapi status belum selesai. Batalkan lalu mulai ulang.</div>' : ''}`;
+    if (!s.done) return;
+    stopPolling();
+    $('genBtn').disabled = false;
+    if (s.error) { loadJobs(); return; }
+    await showResults();
+    loadJobs();
+  } catch (e) { banner('genMsg', 'err', 'Gagal membaca status: ' + esc(e.message)); }
+}
+async function showResults() {
+  const report = await (await fetch(outputUrl('report.json'))).json();
+  $('resultCard').classList.remove('hidden');
+  const video = $('videoPlayer');
+  video.src = outputUrl(report.video.file);
+  video.classList.remove('hidden');
+  const sheet = $('sheetImg');
+  sheet.src = outputUrl('preview/contact_sheet.jpg');
+  sheet.classList.remove('hidden');
+  const links = $('links');
+  links.replaceChildren();
+  for (const [url, text] of [
+    [outputUrl(report.video.file), `Unduh MP4 (${report.video.resolution}, ${report.video.fps}, ${report.video.durationSec} dtk, ${report.video.sizeMB} MB)`],
+    [outputUrl('REPORT.md'), 'Lihat laporan'],
+    [outputUrl('report.json'), 'report.json'],
+  ]) {
+    const a = document.createElement('a');
+    a.className = 'dl'; a.href = url; a.textContent = text;
+    links.appendChild(a);
+  }
+}
+$('genBtn').addEventListener('click', async () => {
+  if (!currentSlug) return;
+  const btn = $('genBtn');
+  btn.disabled = true;
+  banner('genMsg', '', '');
+  $('genStatus').innerHTML = '';
+  try {
+    const body = { slug: currentSlug, fps: Number($('fps').value) };
+    const smoke = $('mode').value;
+    if (smoke) body.smokeFrames = Number(smoke);
+    const r = await fetch('/api/editorial/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    pollTimer = setInterval(pollStatus, 2000);
+    await pollStatus();
+  } catch (e) {
+    banner('genMsg', 'err', '❌ Gagal memulai render: ' + esc(e.message));
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

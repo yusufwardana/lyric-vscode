@@ -21,7 +21,7 @@ function tracking(ctx, value, x, y, size, color=COLORS.gray, spacing=5) {
   ctx.font = `600 ${size}px "Courier New", monospace`;
   ctx.fillStyle = color;
   let cursor=x;
-  for (const char of value) { ctx.fillText(char,cursor,y); cursor += ctx.measureText(char).width + spacing; }
+  for (const char of value) { ctx.fillText(char,cursor,y); cursor += ctx.measureText(char).width + spacing / WIDTH; }
   ctx.restore();
 }
 function rule(ctx, y, color=COLORS.gray, alpha=.45) {
