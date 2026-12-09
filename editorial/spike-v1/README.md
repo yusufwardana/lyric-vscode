@@ -10,7 +10,7 @@ From the repository root:
 node templates/server.mjs
 ```
 
-Open [http://127.0.0.1:4174/editorial/spike-v1/](http://127.0.0.1:4174/editorial/spike-v1/).
+Open [http://127.0.0.1:4174/editorial/spike-v1/](http://127.0.0.1:4174/editorial/spike-v1/index.html).
 
 The existing lightweight template server serves repository files and keeps the experiment isolated from the main application UI.
 
