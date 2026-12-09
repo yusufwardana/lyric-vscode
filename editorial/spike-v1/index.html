@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111111">
+<title>UNSOLICITED. — Renderer Spike v1</title>
+<style>
+:root{color-scheme:dark;--bg:#111;--paper:#f2f0eb;--red:#d92d32;--gray:#777}
+*{box-sizing:border-box}body{margin:0;background:#090909;color:var(--paper);font:14px/1.4 Inter,Arial,sans-serif;min-height:100vh}
+main{width:min(1100px,100%);margin:auto;padding:24px;display:grid;grid-template-columns:minmax(280px,440px) 1fr;gap:28px;align-items:start}
+.preview{width:100%;aspect-ratio:9/16;background:#111;box-shadow:0 18px 70px #0009;position:sticky;top:20px}
+canvas{display:block;width:100%;height:100%}
+h1{font-size:clamp(25px,4vw,42px);letter-spacing:-1.5px;margin:8px 0}p{color:#aaa}
+.kicker{font:11px "Courier New",monospace;letter-spacing:2px;color:var(--red)}
+.panel{padding:10px 0}.controls{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+button{border:1px solid #555;background:#191919;color:var(--paper);padding:10px 14px;cursor:pointer;font-weight:700}
+button.primary{background:var(--red);border-color:var(--red)}button:focus-visible,input:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+input[type=range]{width:100%;accent-color:var(--red)}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:20px 0}
+.stat{border-top:1px solid #444;padding-top:8px}.stat b{display:block;font:11px "Courier New",monospace;color:#888;margin-bottom:4px}
+#time{font:12px "Courier New",monospace;color:var(--red)}
+.note{border-left:2px solid var(--red);padding:10px 14px;background:#181818;color:#bbb}
+@media(max-width:760px){main{grid-template-columns:1fr;padding:16px}.preview{position:relative;top:auto;width:min(100%,390px);margin:auto}.panel{max-width:600px;margin:auto}}
+</style>
+</head>
+<body>
+<main>
+  <section class="preview" aria-label="Pratinjau video vertikal">
+    <canvas id="frame" width="1080" height="1920"></canvas>
+  </section>
+  <section class="panel">
+    <div class="kicker">UNSOLICITED. / ENGINE EXPERIMENT 001</div>
+    <h1>Renderer Spike v1</h1>
+    <p>Eksperimen mesin visual editorial 10 detik. Canvas 2D, 9:16, deterministic timeline.</p>
+    <div class="controls">
+      <button class="primary" id="play">▶ Play</button>
+      <button id="restart">↺ Restart</button>
+      <button id="step">+1 Frame</button>
+    </div>
+    <input id="seek" type="range" min="0" max="10000" step="1" value="0" aria-label="Timeline video">
+    <div id="time">00:00.000 / 00:10.000</div>
+    <div class="meta">
+      <div class="stat"><b>RENDERER</b>Canvas 2D</div>
+      <div class="stat"><b>FORMAT</b>1080 × 1920</div>
+      <div class="stat"><b>FRAME RATE TARGET</b>30 / 60 FPS</div>
+      <div class="stat"><b>SCENE</b><span id="scene">opening</span></div>
+    </div>
+    <div class="note">Demo ini belum menghasilkan MP4. Tahap ini membuktikan komposisi, animasi, dan kontrol waktu sebelum pipeline ekspor video disambungkan.</div>
+    <p class="kicker" style="margin-top:24px">VISUAL TEST</p>
+    <p>Mask reveal · word stagger · hard cut · punchline hold · seek deterministik.</p>
+  </section>
+</main>
+<script type="module">
+import {renderFrame,sceneAt,DURATION_MS} from "./renderer.mjs";
+const canvas=document.querySelector("#frame"),ctx=canvas.getContext("2d",{alpha:false});
+const seek=document.querySelector("#seek"),timeLabel=document.querySelector("#time"),sceneLabel=document.querySelector("#scene");
+const playButton=document.querySelector("#play");
+let current=0,playing=false,raf=0,last=0;
+function draw(ms){current=Math.max(0,Math.min(DURATION_MS,ms));renderFrame(ctx,current);seek.value=String(Math.round(current));timeLabel.textContent=`00:${String(Math.floor(current/1000)).padStart(2,"0")}.${String(Math.floor(current%1000)).padStart(3,"0")} / 00:10.000`;sceneLabel.textContent=sceneAt(current);}
+function tick(now){if(!playing)return;if(!last)last=now;const delta=Math.min(50,now-last);last=now;draw(current+delta);if(current>=DURATION_MS){playing=false;last=0;playButton.textContent="▶ Play";return;}raf=requestAnimationFrame(tick);}
+function stop(){playing=false;last=0;cancelAnimationFrame(raf);playButton.textContent="▶ Play";}
+playButton.addEventListener("click",()=>{if(playing){stop();return;}if(current>=DURATION_MS)draw(0);playing=true;playButton.textContent="Ⅱ Pause";raf=requestAnimationFrame(tick);});
+document.querySelector("#restart").addEventListener("click",()=>{stop();draw(0);});
+document.querySelector("#step").addEventListener("click",()=>{stop();draw(Math.min(DURATION_MS,current+1000/30));});
+seek.addEventListener("input",()=>{stop();draw(Number(seek.value));});
+window.addEventListener("keydown",e=>{if(e.code==="Space"&&e.target.tagName!=="INPUT"){e.preventDefault();playButton.click();}});
+draw(0);
+</script>
+</body>
+</html>
