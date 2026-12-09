@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { detectSilence, rescaleTimelineToDuration, snapSceneCutsToSilence } from "../editorial/spike-v3/audio-timeline.mjs";
 
-const source = JSON.parse(await readFile(new URL("../spike-v2/timeline.json", import.meta.url), "utf8"));
+const source = JSON.parse(await readFile(new URL("../editorial/spike-v2/timeline.json", import.meta.url), "utf8"));
 
 test("audio duration becomes the exact timeline duration", () => {
   const next = rescaleTimelineToDuration(source, 12345);
