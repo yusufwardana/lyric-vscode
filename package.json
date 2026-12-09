@@ -12,7 +12,7 @@
     "dev": "node server.mjs",
     "start": "node server.mjs",
     "ugc": "node ugc.mjs",
-    "test": "node --test tests/lrclib.test.mjs tests/server.test.mjs tests/wizard.test.mjs tests/pipeline.test.mjs tests/wizard-lifecycle.test.mjs"
+    "test": "node --test tests/lrclib.test.mjs tests/server.test.mjs tests/wizard.test.mjs tests/pipeline.test.mjs tests/wizard-lifecycle.test.mjs tests/editorial-renderer.test.mjs"
   },
   "type": "module",
   "version": "1.0.0"
